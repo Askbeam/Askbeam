@@ -8,7 +8,7 @@
     "url": "git+https://github.com/Askbeam/Askbeam.git",
     "directory": "packages/strapi-plugin-geo"
   },
-  "homepage": "https://github.com/Askbeam/Askbeam#readme",
+  "homepage": "https://askbeam.app",
   "bugs": "https://github.com/Askbeam/Askbeam/issues",
   "keywords": [
     "strapi",
