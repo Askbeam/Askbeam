@@ -234,3 +234,66 @@ describe('JSON-LD ownership', async () => {
     expect(jsonLdScriptTag({ a: '</script>' })).toBe('<script type="application/ld+json" data-geo-jsonld>{"a":"\\u003c/script>"}</script>')
   })
 })
+
+describe('Askbeam Cloud connector', () => {
+  const CHROME = 'Mozilla/5.0 Chrome/130'
+  function cloudSetup(key: string) {
+    const pending: Promise<unknown>[] = []
+    const event = { waitUntil: (p: Promise<unknown>) => void pending.push(p) }
+    const cms = vi.fn(async () => new Response('{}', { status: 200 }))
+    const cloud = vi.fn(async (_url: string, init: RequestInit) => Response.json({ accepted: JSON.parse(init.body as string).events.length, duplicates: 0, rejected: [] }))
+    const sent = () => cloud.mock.calls.flatMap(([, init]) => JSON.parse(init.body as string).events)
+    return { pending, event, cms, cloud, sent, cloudOptions: { key, endpoint: 'https://api.askbeam.test', flushInterval: 0.01, fetch: cloud as never } }
+  }
+
+  it('sends crawler visits inside waitUntil, without the IP or query string', async () => {
+    const { pending, event, cms, cloud, sent, cloudOptions } = cloudSetup('abk_next_crawler')
+    const proxy = withGeo({ endpoint: '/api/geo/ingest', fetch: cms as never, cloud: cloudOptions }, () => 'page')
+    expect(proxy(new Request('https://site.test/blog/a?token=x', { headers: { 'user-agent': GPTBOT, 'x-forwarded-for': '9.9.9.9' } }), event)).toBe('page')
+    await Promise.all(pending)
+    expect(cms).toHaveBeenCalledOnce()
+    expect(cloud).toHaveBeenCalledOnce()
+    expect(cloud.mock.calls[0]![0]).toBe('https://api.askbeam.test/api/ingest')
+    expect(sent()).toEqual([expect.objectContaining({ type: 'crawler_visit', bot: 'GPTBot', operator: 'OpenAI', path: '/blog/a' })])
+    expect(sent()[0]).not.toHaveProperty('verified')
+    expect(JSON.stringify(sent())).not.toMatch(/9\.9\.9\.9|token/)
+  })
+
+  it('sends AI referrals only when referrals are on and consent was given', async () => {
+    const nav = (headers: Record<string, string> = {}) =>
+      new Request('https://site.test/blog/a?utm_source=chatgpt.com', { headers: { 'user-agent': CHROME, 'sec-fetch-dest': 'document', referer: 'https://chatgpt.com/c/123', ...headers } })
+    const off = cloudSetup('abk_next_ref_off')
+    withGeo({ endpoint: '/api/geo/ingest', fetch: off.cms as never, cloud: off.cloudOptions })(nav(), off.event)
+    await Promise.all(off.pending)
+    expect(off.cloud).not.toHaveBeenCalled()
+
+    const on = cloudSetup('abk_next_ref_on')
+    const proxy = withGeo({
+      endpoint: '/api/geo/ingest',
+      fetch: on.cms as never,
+      cloud: on.cloudOptions,
+      referrals: { endpoint: '/api/geo/referrals', consent: (r) => r.headers.get('cookie') === 'ok=1' },
+    })
+    proxy(nav(), on.event)
+    await Promise.all(on.pending)
+    expect(on.cloud).not.toHaveBeenCalled()
+    proxy(nav({ cookie: 'ok=1' }), on.event)
+    await Promise.all(on.pending)
+    expect(on.sent()).toEqual([{ type: 'ai_referral', id: expect.any(String), at: expect.any(String), source: 'chatgpt', path: '/blog/a', referrer: 'https://chatgpt.com/' }])
+  })
+
+  it('is off without a key and never breaks the page when Askbeam Cloud is down', async () => {
+    const { pending, event, cms } = cloudSetup('unused')
+    const proxy = withGeo({ endpoint: '/api/geo/ingest', fetch: cms as never, cloud: {} }, () => 'page')
+    expect(proxy(new Request('https://site.test/', { headers: { 'user-agent': GPTBOT } }), event)).toBe('page')
+    await Promise.all(pending)
+    expect(cms).toHaveBeenCalledOnce()
+
+    const down = cloudSetup('abk_next_down')
+    const onError = vi.fn()
+    const failing = withGeo({ endpoint: '/api/geo/ingest', fetch: down.cms as never, cloud: { ...down.cloudOptions, fetch: (async () => { throw new Error('down') }) as never, onError } }, () => 'page')
+    expect(failing(new Request('https://site.test/', { headers: { 'user-agent': GPTBOT } }), down.event)).toBe('page')
+    await Promise.all(down.pending)
+    expect(() => withGeo({ endpoint: '/x', cloud: { key: 'bad' } })).toThrow(/abk_/)
+  })
+})

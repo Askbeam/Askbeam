@@ -11,6 +11,10 @@ import {
   type ContentChangeEvent,
   detectBot,
   markdownSourcePath,
+  sharedCloudReporter,
+  validateCloudOptions,
+  type CloudOptions,
+  type CloudReporter,
   serializeJsonLd,
   type BotDefinition,
   type HitInput,
@@ -40,6 +44,13 @@ export interface GeoTrackOptions {
   markdown?: MarkdownOptions
   /** Report browser visits that arrive from an AI assistant. Off unless set; the CMS must enable it too. */
   referrals?: ReferralOptions
+  /**
+   * Also send crawler visits (and AI referrals, when `referrals` is on and consent was given) straight to Askbeam Cloud.
+   * Off unless `key` is set. Events are batched per instance and sent inside `waitUntil`, never in the response path;
+   * `flushInterval` defaults to 2 seconds here. Prefer setting the key in the CMS plugin instead: it also knows whether
+   * the crawler's IP was verified. Set in both, the same visit is stored once.
+   */
+  cloud?: CloudOptions
 }
 
 export interface ReferralOptions {
@@ -67,6 +78,12 @@ export interface MarkdownOptions {
   /** Seconds browsers and CDNs may cache a page. Default 300. */
   maxAge?: number
   fetch?: typeof fetch
+}
+
+/** The process-wide Askbeam Cloud queue for these options, or null when no key is set. */
+function cloudReporter(options: GeoTrackOptions): CloudReporter | null {
+  if (!options.cloud?.key) return null
+  return sharedCloudReporter({ flushInterval: 2, fetch: options.fetch, ...options.cloud })
 }
 
 const STATIC_PATH = /^\/(_next|_vercel|favicon\.ico)(\/|$)|\.(?:js|css|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf)$/i
@@ -119,6 +136,11 @@ export function trackAICrawler(
       })
       .catch((error: unknown) => (options.onError ?? console.warn)(error)),
   )
+  const cloud = cloudReporter(options)
+  if (cloud) {
+    cloud.crawlerVisit({ botName: bot.name, platform: bot.platform, path: url.pathname, host: url.host, userAgent, timestamp: hit.timestamp! })
+    event.waitUntil(cloud.idle())
+  }
   return bot
 }
 
@@ -178,6 +200,8 @@ export async function trackAIReferral(request: Request, options: GeoTrackOptions
     userAgent,
     timestamp: new Date().toISOString(),
   }
+  const cloud = match ? cloudReporter(options) : null
+  cloud?.referral({ timestamp: body.timestamp, platform: match!.platform, source: match!.source, referrerHost: match!.referrerHost, path: url.pathname, host: url.host })
   try {
     const res = await (options.fetch ?? globalThis.fetch)(endpoint, { method: 'POST', headers, body: JSON.stringify(body) })
     if (!res.ok && res.status !== 429) throw new Error(`Askbeam referral report responded ${res.status}`)
@@ -185,6 +209,8 @@ export async function trackAIReferral(request: Request, options: GeoTrackOptions
   } catch (error) {
     ;(options.onError ?? console.warn)(error)
     return false
+  } finally {
+    await cloud?.idle()
   }
 }
 
@@ -246,6 +272,7 @@ export function withGeo<R = undefined>(
   options: GeoTrackOptions,
   handler?: Handler<R>,
 ): Handler<R | undefined | Promise<R | Response | undefined>> {
+  validateCloudOptions(options.cloud)
   return (request, event) => {
     const bot = trackAICrawler(request, event, options)
     if (!bot && options.referrals) {
@@ -409,6 +436,7 @@ export interface GeoFetchOptions extends GeoTrackOptions {
  * Pass `waitUntil` when the platform has one; otherwise reports run in the background of the process.
  */
 export function geoFetchHandler(options: GeoFetchOptions): (request: Request, context?: { waitUntil?(promise: Promise<unknown>): void }) => Promise<Response | null> {
+  validateCloudOptions(options.cloud)
   const llms = options.llms
   const txt = llms && llmsRoute({ source: llms.source, maxAge: llms.maxAge, fetch: options.fetch })
   const full = llms && llmsRoute({ source: llms.fullSource ?? llms.source.replace(/llms\.txt$/, 'llms-full.txt'), maxAge: llms.maxAge, fetch: options.fetch })

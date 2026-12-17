@@ -52,3 +52,7 @@ Astro, Nuxt, a plain Node server or any Fetch API framework: `geoFetchHandler` (
 [docs/frameworks.md](https://github.com/Askbeam/Askbeam/blob/main/docs/frameworks.md)).
 
 Uses only Fetch APIs, so `trackAICrawler(request, ctx, options)` also works in Cloudflare Workers.
+
+Optional: `cloud: { key: process.env.ASKBEAM_CLOUD_KEY }` also sends crawler visits (and consented AI referrals) to
+Askbeam Cloud, batched inside `waitUntil`. Off without a key; see
+[docs/cloud.md](https://github.com/Askbeam/Askbeam/blob/main/docs/cloud.md).

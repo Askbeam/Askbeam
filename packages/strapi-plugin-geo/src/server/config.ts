@@ -1,4 +1,4 @@
-import { createContentConverter, defineRules, type BotDefinition, type CheckThresholds, type ContentConverterOptions, type GeoRule, type LlmsSourceConfig, type OrganizationConfig, type SegmentOptions, type InvalidationOptions, type RetentionOptions, validateInvalidationOptions, validateRetention } from '@askbeam/core'
+import { createContentConverter, defineRules, type BotDefinition, type CheckThresholds, type ContentConverterOptions, type GeoRule, type LlmsSourceConfig, type OrganizationConfig, type SegmentOptions, type InvalidationOptions, type RetentionOptions, type CloudOptions, validateCloudOptions, validateInvalidationOptions, validateRetention } from '@askbeam/core'
 import type { StrapiCitationConfig, StrapiReferralConfig } from './evidence'
 
 export interface StrapiLlmsSource extends LlmsSourceConfig {
@@ -121,6 +121,11 @@ export interface GeoStrapiConfig {
    * off unless `allowDelete` is true; back up the database first. Export is always available to admins.
    */
   retention?: RetentionOptions
+  /**
+   * Send crawler visits and AI referrals to Askbeam Cloud as well (`POST {endpoint}/api/ingest`). Off unless `key` is
+   * set: without a key nothing leaves the site. Events are batched in memory and sent in the background.
+   */
+  cloud?: CloudOptions
 }
 
 export default {
@@ -128,6 +133,7 @@ export default {
   validator(config: Partial<GeoStrapiConfig>) {
     validateInvalidationOptions(config.invalidation)
     validateRetention(config.retention)
+    validateCloudOptions(config.cloud)
     if (config.secret !== undefined && typeof config.secret !== 'string') {
       throw new Error('[geo] `secret` must be a string')
     }

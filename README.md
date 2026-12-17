@@ -431,6 +431,22 @@ change them, and no public endpoint serves them.
   status field is `reviewStatus`, because `status` is reserved in Strapi 5. Admin roles need Content Manager
   permissions on these types to see them.
 
+## Askbeam Cloud (optional)
+
+[Askbeam Cloud](https://askbeam.app) can show the crawler visits and AI referrals your site records next to its brand
+mention checks. The connector is **off unless you set a reporting key**; without one nothing leaves your site.
+
+```ts
+// Payload: geoPlugin({ … })   Strapi: config/plugins.ts → geo.config
+cloud: { key: process.env.ASKBEAM_CLOUD_KEY } // abk_… from Askbeam Cloud → Settings → Reporting keys
+```
+
+The CMS batches what it stores in memory and sends it in the background every 10 seconds (500 events at once), with
+backoff on 429 and 5xx; a request never waits for it. It sends the bot, its operator, the path without query string,
+whether the IP was verified, and for referrals the assistant and its origin. Never visitor IPs, visitor User-Agents,
+cookies or query strings. `@askbeam/next` takes the same `cloud` option to report from the frontend. Details, options
+and delivery rules: [docs/cloud.md](docs/cloud.md).
+
 ## IP verification
 
 Each hit is stored with `verification`:
@@ -453,6 +469,7 @@ Add your own ranges with `verifyIPs: { staticRanges: { claudebot: ['x.x.x.x/24']
 | Retention, preview-first cleanup, CSV / JSON export (dashboard **Data** tab) | [docs/maintenance.md](docs/maintenance.md) |
 | Astro, Nuxt and plain Node frontends (`geoFetchHandler`) | [docs/frameworks.md](docs/frameworks.md), [examples/](examples) |
 | Extension APIs: bots, rules, field resolution, converters, JSON-LD, change events | [docs/extensions.md](docs/extensions.md), [examples/extension](examples/extension) |
+| Optional Askbeam Cloud connector: what is sent, batching, backoff | [docs/cloud.md](docs/cloud.md) |
 | New options in one place, upgrade and rollback | [docs/config-reference.md](docs/config-reference.md), [docs/migration.md](docs/migration.md) |
 
 ## Issues and support

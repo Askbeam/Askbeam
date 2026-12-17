@@ -18,6 +18,8 @@ import {
   documentMarkdown,
   findDocumentByPath,
   ingestHits,
+  sharedCloudReporter,
+  DEFAULT_CLOUD_ENDPOINT,
   lastSegment,
   omitJsonLdTypes,
   parseOmit,
@@ -70,6 +72,7 @@ function getConfig(strapi: StrapiLike): GeoStrapiConfig {
     citations: plugin.config('citations', {}),
     invalidation: plugin.config('invalidation', undefined),
     retention: plugin.config('retention', undefined),
+    cloud: plugin.config('cloud', undefined),
   }
 }
 
@@ -329,6 +332,7 @@ export const controllers = {
         store: {
           async save(hit) {
             await strapi.documents(CRAWLER_HIT_UID).create({ data: { ...hit } })
+            sharedCloudReporter(cfg.cloud)?.crawlerVisit(hit)
           },
         },
       })
@@ -516,5 +520,12 @@ export default {
       strapi.log.warn('[geo] No secret configured: anyone can post crawler hits to /api/geo/ingest.')
       if (cfg.referrals?.enabled) strapi.log.warn('[geo] `referrals` is enabled but no secret is configured, so referral reports are refused.')
     }
+    if (sharedCloudReporter(cfg.cloud)) strapi.log.info(`[geo] Sending crawler visits and AI referrals to Askbeam Cloud (${cfg.cloud?.endpoint || DEFAULT_CLOUD_ENDPOINT}).`)
+  },
+  async destroy({ strapi }: { strapi: StrapiLike }) {
+    // One last attempt to send what is queued; never holds up shutdown for longer than the request timeout.
+    try {
+      await sharedCloudReporter(getConfig(strapi).cloud)?.close()
+    } catch {}
   },
 }

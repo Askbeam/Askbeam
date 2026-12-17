@@ -7,6 +7,10 @@ import {
   buildSegment,
   buildSegmentIndex,
   ingestHits,
+  createCloudReporter,
+  DEFAULT_CLOUD_ENDPOINT,
+  validateCloudOptions,
+  type CloudOptions,
   parseOmit,
   parseSegmentFile,
   resolvedSegments,
@@ -102,6 +106,12 @@ export interface GeoPluginOptions {
    * (and `geo-citation-screenshots` unless `screenshots: false`), which needs a migration on SQL databases.
    */
   citations?: CitationOptions
+  /**
+   * Send crawler visits and AI referrals to Askbeam Cloud as well (`POST {endpoint}/api/ingest`). Off unless `key` is
+   * set: without a key nothing leaves the site. Events are batched in memory and sent in the background; see the
+   * README for exactly what is sent.
+   */
+  cloud?: CloudOptions
 }
 
 export { AI_REFERRALS_SLUG, CITATIONS_SLUG, type CitationOptions, type ReferralOptions }
@@ -138,6 +148,8 @@ export const geoPlugin =
     if (options.llms) validateLlmsOptions(options.llms)
     validateInvalidationOptions(options.invalidation)
     validateRetention(options.retention)
+    validateCloudOptions(options.cloud)
+    const cloud = createCloudReporter(options.cloud)
     const invalidationOn = !!options.llms && invalidationActive(options.invalidation)
     let allCollections: CollectionConfig[] = []
     const changeContext: ChangeContext | null = invalidationOn ? { llms: options.llms!, collections: () => allCollections, invalidation: options.invalidation!, serverURL: config.serverURL } : null
@@ -231,6 +243,7 @@ export const geoPlugin =
         const store: HitStore = {
           async save(hit) {
             await req.payload.create({ collection: collection.slug as never, data: hit as never, overrideAccess: true, req })
+            cloud?.crawlerVisit(hit)
           },
         }
         const result = await ingestHits(body, req.headers.get(GEO_SECRET_HEADER), {
@@ -289,7 +302,7 @@ export const geoPlugin =
       { path: '/geo/setup', method: 'get', handler: (req) => setupReport(req, setupContext) },
       { path: '/geo/setup/test', method: 'post', handler: (req) => runSetupTest(req, setupContext) },
       { path: '/geo/document-stats', method: 'get', handler: (req) => documentStats(req, setupContext) },
-      ...evidenceEndpoints({ referrals: options.referrals, citations: options.citations, secret: options.secret, probes, adminRoute: config.routes?.admin ?? '/admin' }),
+      ...evidenceEndpoints({ referrals: options.referrals, citations: options.citations, secret: options.secret, probes, adminRoute: config.routes?.admin ?? '/admin', cloud }),
     ]
     if (changeContext) endpoints.push(...invalidationEndpoints(changeContext))
     endpoints.push(...dataEndpoints(dataContext))
@@ -415,6 +428,7 @@ export const geoPlugin =
         if (referralsOn && !options.secret) {
           payload.logger.warn('[geo] `referrals` is enabled but no secret is configured, so referral reports are refused. Set `secret` in geoPlugin().')
         }
+        if (cloud) payload.logger.info(`[geo] Sending crawler visits and AI referrals to Askbeam Cloud (${options.cloud?.endpoint || DEFAULT_CLOUD_ENDPOINT}).`)
         startAutoCleanup(payload, dataContext)
         await onInit?.(payload)
       },

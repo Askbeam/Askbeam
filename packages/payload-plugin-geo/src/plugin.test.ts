@@ -361,3 +361,36 @@ describe('geoPlugin', () => {
     })
   })
 })
+
+describe('Askbeam Cloud connector', () => {
+  const plain = { collections: [{ slug: 'posts', fields: [] }] } as unknown as Config
+  const handler = (cfg: Config, path: string) => cfg.endpoints!.find((e) => e.path === path)!.handler
+  const cloudFetch = () => vi.fn(async (_url: string, init: RequestInit) => Response.json({ accepted: JSON.parse(init.body as string).events.length, duplicates: 0, rejected: [] }))
+  const sent = (fetch: ReturnType<typeof cloudFetch>) => fetch.mock.calls.flatMap(([, init]) => JSON.parse(init.body as string).events)
+
+  it('sends stored crawler hits and AI referrals in the background when a key is set', async () => {
+    const fetch = cloudFetch()
+    const cfg = geoPlugin({ secret: 'abc', verifyIPs: false, referrals: { enabled: true }, cloud: { key: 'abk_payload', endpoint: 'https://api.askbeam.test', flushInterval: 0, fetch: fetch as never } })(plain)
+    const hit = fakeRequest({ body: { path: '/pricing?ref=x', userAgent: 'PerplexityBot/1.0', ip: '9.9.9.9' }, secret: 'abc' })
+    expect((await handler(cfg, '/geo/ingest')(hit.req as never)).status).toBe(200)
+    const ref = fakeRequest({ body: { url: '/blog/hello', referrer: 'https://chatgpt.com', host: 'site.test', ip: '1.1.1.1', userAgent: 'Mozilla/5.0' }, secret: 'abc' })
+    expect((await handler(cfg, '/geo/referrals')(ref.req as never)).status).toBe(200)
+    await vi.waitFor(() => expect(sent(fetch)).toHaveLength(2))
+    expect(fetch.mock.calls[0]![0]).toBe('https://api.askbeam.test/api/ingest')
+    expect(sent(fetch)).toEqual([
+      expect.objectContaining({ type: 'crawler_visit', bot: 'PerplexityBot', operator: 'Perplexity', path: '/pricing' }),
+      expect.objectContaining({ type: 'ai_referral', source: 'chatgpt', path: '/blog/hello', referrer: 'https://chatgpt.com/' }),
+    ])
+    expect(JSON.stringify(sent(fetch))).not.toMatch(/9\.9\.9\.9|1\.1\.1\.1|Mozilla/)
+  })
+
+  it('sends nothing without a key, and refuses a key that is not a reporting key', async () => {
+    const fetch = cloudFetch()
+    const cfg = geoPlugin({ secret: 'abc', verifyIPs: false, cloud: { endpoint: 'https://api.askbeam.test', flushInterval: 0, fetch: fetch as never } })(plain)
+    const { req } = fakeRequest({ body: { path: '/', userAgent: 'GPTBot/1.0' }, secret: 'abc' })
+    expect((await handler(cfg, '/geo/ingest')(req as never)).status).toBe(200)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetch).not.toHaveBeenCalled()
+    expect(() => geoPlugin({ cloud: { key: 'sk-not-a-reporting-key' } })(plain)).toThrow(/abk_/)
+  })
+})
