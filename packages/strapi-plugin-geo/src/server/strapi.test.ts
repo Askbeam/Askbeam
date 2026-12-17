@@ -481,3 +481,36 @@ describe('@askbeam/strapi-plugin', () => {
     })
   })
 })
+
+describe('Askbeam Cloud connector', () => {
+  const cloudFetch = () => vi.fn(async (_url: string, init: RequestInit) => Response.json({ accepted: JSON.parse(init.body as string).events.length, duplicates: 0, rejected: [] }))
+  const sent = (fetch: ReturnType<typeof cloudFetch>) => fetch.mock.calls.flatMap(([, init]) => JSON.parse(init.body as string).events)
+
+  it('sends stored crawler hits and AI referrals in the background when a key is set', async () => {
+    const fetch = cloudFetch()
+    const cloud = { key: 'abk_strapi', endpoint: 'https://api.askbeam.test', flushInterval: 0, fetch }
+    const { strapi } = fakeStrapi({ secret: 'abc', verifyIPs: false, referrals: { enabled: true }, cloud })
+    const hit = ctx({ path: '/docs?session=1', userAgent: 'Claude-User/1.0', ip: '5.5.5.5' }, 'abc')
+    await controllers.ingest({ strapi }).ingest(hit)
+    expect(hit.status).toBe(200)
+    const ref = ctx({ url: '/articles/hello', referrer: 'https://www.perplexity.ai', host: 'site.test', ip: '7.7.7.7', userAgent: 'Mozilla/5.0 (cloud test)' }, 'abc')
+    await controllers.referrals({ strapi }).ingest(ref)
+    expect(ref.status).toBe(200)
+    await vi.waitFor(() => expect(sent(fetch)).toHaveLength(2))
+    expect(sent(fetch)).toEqual([
+      expect.objectContaining({ type: 'crawler_visit', bot: 'Claude-User', operator: 'Anthropic', path: '/docs' }),
+      expect.objectContaining({ type: 'ai_referral', source: 'perplexity', path: '/articles/hello', referrer: 'https://www.perplexity.ai/' }),
+    ])
+    expect(JSON.stringify(sent(fetch))).not.toMatch(/5\.5\.5\.5|7\.7\.7\.7|cloud test|session/)
+    await plugin.destroy({ strapi })
+  })
+
+  it('sends nothing without a key, and validates the key at startup', async () => {
+    const fetch = cloudFetch()
+    const { strapi } = fakeStrapi({ secret: 'abc', verifyIPs: false, cloud: { endpoint: 'https://api.askbeam.test', flushInterval: 0, fetch } })
+    await controllers.ingest({ strapi }).ingest(ctx({ path: '/', userAgent: 'GPTBot/1.0' }, 'abc'))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetch).not.toHaveBeenCalled()
+    expect(() => plugin.config.validator({ cloud: { key: 'nope' } })).toThrow(/abk_/)
+  })
+})

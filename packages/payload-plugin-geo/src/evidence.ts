@@ -9,6 +9,7 @@ import {
   summarizeReferrals,
   windowStart,
   type CitationMonitorProvider,
+  type CloudReporter,
   type CitationStatus,
   type ProbeRegistry,
   type ReferralEvent,
@@ -195,6 +196,8 @@ export interface EvidenceContext {
   secret?: string
   probes: ProbeRegistry
   adminRoute: string
+  /** Askbeam Cloud connector, when a key is configured. */
+  cloud?: CloudReporter | null
 }
 
 const MAX_REFERRALS = 100_000
@@ -230,6 +233,7 @@ export function evidenceEndpoints(ctx: EvidenceContext): Endpoint[] {
           store: {
             async save(event: ReferralEvent) {
               await req.payload.create({ collection: AI_REFERRALS_SLUG as never, data: event as never, overrideAccess: true, req })
+              ctx.cloud?.referral(event)
             },
           },
         })

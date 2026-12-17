@@ -220,3 +220,19 @@ export {
   type NotifierDeps,
 } from './changes.js'
 export * from './maintenance.js'
+export {
+  CLOUD_MAX_BATCH,
+  CloudReporter,
+  DEFAULT_CLOUD_ENDPOINT,
+  cloudCrawlerVisit,
+  cloudReferral,
+  cloudReferralSource,
+  createCloudReporter,
+  sharedCloudReporter,
+  validateCloudOptions,
+  type CloudCrawlerVisit,
+  type CloudEvent,
+  type CloudOptions,
+  type CloudReferral,
+  type CloudReporterStats,
+} from './cloud.js'

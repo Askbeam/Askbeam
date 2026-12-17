@@ -165,6 +165,17 @@ AI crawler ──▶ Next.js proxy (@askbeam/next) ──waitUntil──▶ CMS 
 
 前端代理识别爬虫但不阻塞页面；CMS 再次检查 User-Agent 并核验 IP。
 
+## Askbeam Cloud（可选）
+
+[Askbeam Cloud](https://askbeam.app) 可以把你的网站记录的 AI 爬虫访问和 AI 引荐访问，与它的品牌提及检查放在一起展示。这个连接器**默认关闭，只有设置了上报密钥才会启用**；没有密钥时，任何数据都不会离开你的网站。
+
+```ts
+// Payload: geoPlugin({ … })   Strapi: config/plugins.ts → geo.config
+cloud: { key: process.env.ASKBEAM_CLOUD_KEY } // 在 Askbeam Cloud → Settings → Reporting keys 中创建的 abk_… 密钥
+```
+
+CMS 会把已存储的记录先放在内存队列中，每 10 秒在后台批量发送一次（满 500 条立即发送），遇到 429 和 5xx 会退避重试，多次失败后丢弃；请求本身从不等待它。发送的内容包括：爬虫名称及其运营方、去掉查询字符串的路径、IP 是否已核验，以及引荐访问来自哪个 AI 助手及其来源域名。访客 IP、访客 User-Agent、Cookie 和查询字符串一律不发送。`@askbeam/next` 也支持同样的 `cloud` 选项，可直接从前端上报（引荐访问需开启 `referrals` 并通过 `consent` 检查）。如果 CMS 和前端都配置了密钥，同一次访问的 id 相同，只会存储一次；建议优先在 CMS 中配置，因为只有 CMS 能核验爬虫 IP。完整的选项和投递规则见 [docs/cloud.md](docs/cloud.md)（英文）。
+
 ## 软件包
 
 | 软件包 | 说明 |

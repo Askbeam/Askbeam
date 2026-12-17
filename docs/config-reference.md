@@ -10,6 +10,7 @@ Existing options are documented in the [README](../README.md).
 | `bots` | `BotDefinition[]` | built-in list | from `defineBots`; use the same list in the frontend |
 | `invalidation` | `InvalidationOptions` | off | [cache.md](cache.md) |
 | `retention` | `RetentionOptions` | keep forever, no deletes | [maintenance.md](maintenance.md) |
+| `cloud` | `CloudOptions` | off (no key) | `{ key, endpoint, flushInterval, maxQueue, maxAttempts, timeout, onError }`, [cloud.md](cloud.md) |
 
 ## `llms`
 
@@ -41,4 +42,5 @@ Existing options are documented in the [README](../README.md).
 | `llmsSegmentRoute({ source, maxAge })` | serves `/llms/<part>.txt` |
 | `revalidationHandler({ secret, onEvent, toleranceSeconds, maxBodyBytes, seen })` | receives cache notices |
 | `geoFetchHandler({ …withGeo options, llms: { source, fullSource, segments, maxAge } })` | Astro, Nuxt, Node, any Fetch framework |
+| `withGeo({ cloud: { key } })` | sends crawler visits (and consented referrals) to Askbeam Cloud, [cloud.md](cloud.md) |
 | `fetchJsonLd({ omit })`, `jsonLdScriptTag(data)` | JSON-LD without the host's own types; plain HTML script tag |

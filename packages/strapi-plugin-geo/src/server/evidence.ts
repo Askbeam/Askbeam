@@ -4,10 +4,12 @@ import {
   ReferralLimiter,
   citationKey,
   ingestReferrals,
+  sharedCloudReporter,
   summarizeCitations,
   summarizeReferrals,
   windowStart,
   type CitationMonitorProvider,
+  type CloudOptions,
   type CitationStatus,
   type ProbeRegistry,
   type ReferralEvent,
@@ -40,7 +42,7 @@ const limiter = new ReferralLimiter()
 export async function ingestReferralReport(
   strapi: StrapiLike,
   ctx: KoaContextLike,
-  cfg: { secret: string; referrals?: StrapiReferralConfig },
+  cfg: { secret: string; referrals?: StrapiReferralConfig; cloud?: CloudOptions },
   probes: ProbeRegistry,
 ) {
   const body = ctx.request.body
@@ -62,6 +64,7 @@ export async function ingestReferralReport(
     store: {
       async save(event: ReferralEvent) {
         await strapi.documents(AI_REFERRAL_UID).create({ data: { ...event } })
+        sharedCloudReporter(cfg.cloud)?.referral(event)
       },
     },
   })
